@@ -1,0 +1,8 @@
+.vscode/
+/target
+test.md
+
+# ROS 2 / colcon generated artifacts
+/rosmate_learning_ws/**/build/
+/rosmate_learning_ws/**/install/
+/rosmate_learning_ws/**/log/
