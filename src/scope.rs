@@ -108,6 +108,22 @@ mod tests {
     use crate::domain::PackageInfo;
     use std::path::PathBuf;
 
+    struct ScopeCase {
+        name: &'static str,
+        explicit_package: Option<&'static str>,
+        current_package_root: Option<&'static str>,
+        inventory: PackageInventory,
+        expected: Result<ResolvedScope, ScopeError>,
+    }
+
+    fn package(name: &str, path: &str) -> PackageInfo {
+        PackageInfo {
+            name: name.to_owned(),
+            path: PathBuf::from(path),
+            package_type: String::from("ros.ament_cmake"),
+        }
+    }
+
     #[test]
     fn resolves_an_existing_explicit_package() {
         let inventory = PackageInventory {
@@ -254,101 +270,6 @@ mod tests {
     }
 
     #[test]
-    fn explicit_package_overrides_current_package() {
-        let inventory = PackageInventory {
-            packages: vec![
-                PackageInfo {
-                    name: String::from("rosmate_core"),
-                    path: PathBuf::from("/workspace/src/rosmate_core"),
-                    package_type: String::from("ros.ament_cmake"),
-                },
-                PackageInfo {
-                    name: String::from("rosmate_demo"),
-                    path: PathBuf::from("/workspace/src/rosmate_demo"),
-                    package_type: String::from("ros.ament_cmake"),
-                },
-            ],
-        };
-
-        let result = resolve_scope(
-            Some("rosmate_demo"),
-            Some(Path::new("/workspace/src/rosmate_core")),
-            &inventory,
-        );
-
-        assert_eq!(
-            result,
-            Ok(ResolvedScope::Package(String::from("rosmate_demo")))
-        );
-    }
-
-    #[test]
-    fn current_package_is_used_without_an_explicit_package() {
-        let inventory = PackageInventory {
-            packages: vec![
-                PackageInfo {
-                    name: String::from("rosmate_core"),
-                    path: PathBuf::from("/workspace/src/rosmate_core"),
-                    package_type: String::from("ros.ament_cmake"),
-                },
-                PackageInfo {
-                    name: String::from("rosmate_demo"),
-                    path: PathBuf::from("/workspace/src/rosmate_demo"),
-                    package_type: String::from("ros.ament_cmake"),
-                },
-            ],
-        };
-        let result = resolve_scope(
-            None,
-            Some(Path::new("/workspace/src/rosmate_core")),
-            &inventory,
-        );
-
-        assert_eq!(
-            result,
-            Ok(ResolvedScope::Package(String::from("rosmate_core")))
-        );
-    }
-
-    #[test]
-    fn single_package_workspace_root_selects_its_package() {
-        let inventory = PackageInventory {
-            packages: vec![PackageInfo {
-                name: String::from("rosmate_core"),
-                path: PathBuf::from("/workspace/src/rosmate_core"),
-                package_type: String::from("ros.ament_cmake"),
-            }],
-        };
-        let result = resolve_scope(None, None, &inventory);
-
-        assert_eq!(
-            result,
-            Ok(ResolvedScope::Package(String::from("rosmate_core")))
-        );
-    }
-
-    #[test]
-    fn multi_package_workspace_root_selects_all_package() {
-        let inventory = PackageInventory {
-            packages: vec![
-                PackageInfo {
-                    name: String::from("rosmate_core"),
-                    path: PathBuf::from("/workspace/src/rosmate_core"),
-                    package_type: String::from("ros.ament_cmake"),
-                },
-                PackageInfo {
-                    name: String::from("rosmate_demo"),
-                    path: PathBuf::from("/workspace/src/rosmate_demo"),
-                    package_type: String::from("ros.ament_cmake"),
-                },
-            ],
-        };
-        let result = resolve_scope(None, None, &inventory);
-
-        assert_eq!(result, Ok(ResolvedScope::AllPackages));
-    }
-
-    #[test]
     fn formats_an_unknown_package_error() {
         let inventory = PackageInventory {
             packages: vec![PackageInfo {
@@ -389,6 +310,110 @@ mod tests {
 
         for (error, expected_message) in cases {
             assert_eq!(error.to_string(), expected_message);
+        }
+    }
+
+    #[test]
+    fn resolve_scope_using_ordered_rules() {
+        let cases = [
+            ScopeCase {
+                name: "explicit package overrides current package",
+                explicit_package: Some("rosmate_demo"),
+                current_package_root: Some("/workspace/src/rosmate_core"),
+                inventory: PackageInventory {
+                    packages: vec![
+                        package("rosmate_core", "/workspace/src/rosmate_core"),
+                        package("rosmate_demo", "/workspace/src/rosmate_demo"),
+                    ],
+                },
+                expected: Ok(ResolvedScope::Package(String::from("rosmate_demo"))),
+            },
+            ScopeCase {
+                name: "unknown explicit package does not fall back to current package",
+                explicit_package: Some("missing"),
+                current_package_root: Some("/workspace/src/rosmate_core"),
+                inventory: PackageInventory {
+                    packages: vec![package("rosmate_core", "/workspace/src/rosmate_core")],
+                },
+                expected: Err(ScopeError::UnknownPackage {
+                    name: String::from("missing"),
+                }),
+            },
+            ScopeCase {
+                name: "ambiguous package name is rejected",
+                explicit_package: Some("duplicate"),
+                current_package_root: Some("/workspace/src/rosmate_core"),
+                inventory: PackageInventory {
+                    packages: vec![
+                        package("duplicate", "/workspace/src/rosmate_core"),
+                        package("duplicate", "/workspace/src/rosmate_demo"),
+                    ],
+                },
+                expected: Err(ScopeError::AmbiguousPackage {
+                    name: String::from("duplicate"),
+                }),
+            },
+            ScopeCase {
+                name: "current package is used without an explicit package",
+                explicit_package: None,
+                current_package_root: Some("/workspace/src/rosmate_core"),
+                inventory: PackageInventory {
+                    packages: vec![
+                        package("rosmate_core", "/workspace/src/rosmate_core"),
+                        package("rosmate_demo", "/workspace/src/rosmate_demo"),
+                    ],
+                },
+                expected: Ok(ResolvedScope::Package(String::from("rosmate_core"))),
+            },
+            ScopeCase {
+                name: "current package missing from inventory is rejected",
+                explicit_package: None,
+                current_package_root: Some("/workspace/src/ignored_package"),
+                inventory: PackageInventory {
+                    packages: vec![package("rosmate_core", "/workspace/src/rosmate_core")],
+                },
+                expected: Err(ScopeError::CurrentPackageNotInInventory {
+                    path: PathBuf::from("/workspace/src/ignored_package"),
+                }),
+            },
+            ScopeCase {
+                name: "single-package workspace selects its package",
+                explicit_package: None,
+                current_package_root: None,
+                inventory: PackageInventory {
+                    packages: vec![package("rosmate_core", "/workspace/src/rosmate_core")],
+                },
+                expected: Ok(ResolvedScope::Package(String::from("rosmate_core"))),
+            },
+            ScopeCase {
+                name: "multi-package workspace selects all packages",
+                explicit_package: None,
+                current_package_root: None,
+                inventory: PackageInventory {
+                    packages: vec![
+                        package("rosmate_core", "/workspace/src/rosmate_core"),
+                        package("rosmate_demo", "/workspace/src/rosmate_demo"),
+                    ],
+                },
+                expected: Ok(ResolvedScope::AllPackages),
+            },
+            ScopeCase {
+                name: "empty workspace is rejected",
+                explicit_package: None,
+                current_package_root: None,
+                inventory: PackageInventory { packages: vec![] },
+                expected: Err(ScopeError::NoPackages),
+            },
+        ];
+
+        for case in cases {
+            let actual = resolve_scope(
+                case.explicit_package,
+                case.current_package_root.map(Path::new),
+                &case.inventory,
+            );
+
+            assert_eq!(actual, case.expected, "case: {}", case.name);
         }
     }
 }

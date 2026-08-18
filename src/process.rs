@@ -10,6 +10,7 @@ pub(crate) struct CommandSpec {
     working_directory: Option<PathBuf>,
     environment: Vec<(String, String)>,
     output_mode: OutputMode,
+    clear_environment: bool,
 }
 
 impl CommandSpec {
@@ -23,6 +24,7 @@ impl CommandSpec {
             working_directory: None,
             environment: Vec::new(),
             output_mode: OutputMode::Captured,
+            clear_environment: false,
         }
     }
 
@@ -31,14 +33,32 @@ impl CommandSpec {
         self
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the upcoming colcon build workflow")
+    )]
     fn env(mut self, key: &str, value: &str) -> Self {
         self.environment
             .push((String::from(key), String::from(value)));
         self
     }
 
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the upcoming verbose workflow")
+    )]
     fn stream_output(mut self) -> Self {
         self.output_mode = OutputMode::Streamed;
+        self
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used by the upcoming colcon build workflow")
+    )]
+    pub(crate) fn replace_environment(mut self, variables: &[(String, String)]) -> Self {
+        self.clear_environment = true;
+        self.environment = variables.to_vec();
         self
     }
 }
@@ -48,6 +68,10 @@ pub(crate) struct ProcessOutput {
     status: ExitStatus,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "reported by an upcoming command workflow")
+    )]
     duration: Duration,
 }
 
@@ -72,6 +96,10 @@ impl ProcessOutput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputMode {
     Captured,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "selected by the upcoming verbose workflow")
+    )]
     Streamed,
 }
 
@@ -81,6 +109,10 @@ pub(crate) fn run(spec: &CommandSpec) -> io::Result<ProcessOutput> {
 
     if let Some(directory) = &spec.working_directory {
         command.current_dir(directory);
+    }
+
+    if spec.clear_environment {
+        command.env_clear();
     }
 
     for (key, value) in &spec.environment {
@@ -204,5 +236,20 @@ mod tests {
         assert!(output.success());
         assert_eq!(output.stdout(), argument.as_bytes());
         assert!(output.stderr().is_empty());
+    }
+
+    #[test]
+    fn replaces_the_child_environment() {
+        let variables = vec![(
+            String::from("ROSMATE_REPLACEMENT_TEST"),
+            String::from("configured"),
+        )];
+
+        let spec = CommandSpec::new("/usr/bin/env", &[]).replace_environment(&variables);
+
+        let output = run(&spec).expect("the environment command should run");
+
+        assert!(output.success());
+        assert_eq!(output.stdout(), b"ROSMATE_REPLACEMENT_TEST=configured\n");
     }
 }

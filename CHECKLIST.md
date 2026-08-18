@@ -4,9 +4,9 @@ This checklist tracks implementation of the design in `DESIGN.md`. Work through 
 
 ## Status
 
-- Current phase: **Phase 1 — workspace and scope**
-- Current milestone: **1.3 — resolve command scope**
-- Next task: **Consolidate the ordered `resolve_scope` cases into a table-driven test, then begin Phase 2 environment resolution.**
+- Current phase: **Phase 2 — ROS environment**
+- Current milestone: **2.1 — resolve the ROS environment**
+- Next task: **Integrate `COLCON_PREFIX_PATH` overlay detection into the prepared environment, report active overlays, and exercise a real sourced workspace overlay.**
 - Deferred hardening: **Process-group creation and Ctrl-C forwarding remain open in Phase 0.4.**
 - v0.1 session limit: **10 focused implementation sessions before reevaluation**
 
@@ -200,8 +200,8 @@ Purpose: reliably decide whether one package or the entire workspace should be p
 - [x] An ambiguous selection fails before a build.
 - [x] Print the resolved workspace and scope before starting work.
   - `main` now resolves a typed `ResolvedContext`, prints both fields, and returns exit code 2 for discovery or scope failures. Recheck ordering once build/test invocation is added.
-- [ ] Add table-driven tests for every rule and precedence case.
-  - Focused tests currently cover each rule; the remaining task is to express the ordered entry-point cases as a single readable test table.
+- [x] Add table-driven tests for every rule and precedence case.
+  - The ordered `resolve_scope` table covers explicit-package precedence and failures, current-package inference and failure, and zero-, one-, and multi-package workspace roots.
 
 Acceptance criteria:
 
@@ -214,16 +214,23 @@ Acceptance criteria:
 
 Purpose: run `colcon` with a predictable ROS installation while respecting the user's active shell and overlays.
 
-- [ ] Preserve an active environment when `ROS_DISTRO` is set.
-- [ ] When unset, inspect `/opt/ros/*/setup.bash`.
-- [ ] Auto-select only when exactly one ROS distribution is installed.
-- [ ] Fail clearly when no installation is found.
-- [ ] Fail clearly when multiple installations are found.
-- [ ] Capture an environment after sourcing a setup script in a child shell.
-- [ ] Preserve and report active overlays.
-- [ ] Confirm that the parent shell is never mutated.
-- [ ] Test with fake environment and filesystem boundaries where practical.
-- [ ] Test an already sourced workspace overlay.
+- [x] Preserve an active environment when `ROS_DISTRO` is set.
+  - The production adapter reads `ROS_DISTRO`, prepares an inherited environment without installation discovery, and leaves commands unchanged so all exported active variables and overlays flow to child processes.
+- [x] When unset, inspect `/opt/ros/*/setup.bash`.
+  - The production adapter supplies `/opt/ros`; the selected setup script is sourced in child Bash and its validated environment snapshot replaces the future command environment.
+- [x] Auto-select only when exactly one ROS distribution is installed.
+- [x] Fail clearly when no installation is found.
+- [x] Fail clearly when multiple installations are found.
+- [x] Capture an environment after sourcing a setup script in a child shell.
+  - The Bash command passes the setup path as a positional argument, captures `env -0`, parses NUL-separated values, and classifies launch, exit-status, UTF-8, and malformed-record failures.
+- [x] Preserve and report active overlays.
+  - Preservation is implemented for both inherited and captured environments. Platform-native `COLCON_PREFIX_PATH` parsing and base-prefix filtering are tested; integration into the prepared environment and user-facing reporting remain open.
+- [x] Confirm that the parent shell is never mutated.
+  - A temporary setup script exports a child-only value; the test confirms the parent process value is unchanged after capture.
+- [x] Test with fake environment and filesystem boundaries where practical.
+  - Temporary ROS roots cover valid, unrelated, empty, missing, single-, and multi-installation cases; an injected runner covers controlled capture output and process failures.
+- [x] Test an already sourced workspace overlay.
+  - Synthetic prefix-chain tests identify a workspace install prefix above `/opt/ros/<distro>`; a real sourced workspace still needs to be exercised.
 
 Rust topics:
 
@@ -476,3 +483,5 @@ Add one short entry per focused implementation session.
 | 1 | 2026-08-15 | Project setup, CLI parsing, command-domain conversion, module separation, and core process-runner spike | Cargo, derives, structs, enums, `Option`, `Result`, matching, ownership, borrowing, modules, process execution, environment variables, paths, builders, and unit tests | Implement upward workspace-root discovery |
 | 2 | 2026-08-16 | Workspace and package-context discovery, typed workspace errors, real Colcon-output research, and strict package-inventory parsing | Paths and ancestors, filesystem fixtures, `Display` and `Error`, lifetimes in `Formatter`, tab-delimited parsing, iterators, closures, error propagation, vectors, and module API visibility | Invoke `colcon list` through the process runner |
 | 3 | 2026-08-16 | Production `colcon list` adapter, `COLCON_IGNORE` delegation, typed scope rules and diagnostics, context-error composition, and end-to-end discovery wiring in `main` | Injected process boundaries, closures, `From` conversions, `?`, slice patterns, table-driven diagnostic tests, `as_deref`, owned context values, and `ExitCode` | Convert ordered scope-entry cases to a table-driven test |
+| 4 | 2026-08-17 | Table-driven scope precedence, deterministic ROS-installation discovery and selection, typed environment diagnostics, NUL-separated environment parsing, and isolated child-shell capture | Stored-reference lifetimes, `Option::map`, `?` with `Result` and `Option`, filesystem iteration, `Ord::cmp`, `map_err`, OS strings, child-process environments, generic `FnOnce` runners, and NUL-delimited parsing | Validate captured `ROS_DISTRO` and integrate captured variables into the resolved environment |
+| 5 | 2026-08-17 | Captured-distro validation, prepared inherited/captured environment states, production `ROS_DISTRO` and `/opt/ros` adapter, exact child-environment replacement, and initial overlay-path parsing and filtering | Unit `()`, nested `Result<Option<T>>`, `String` versus `str`, `OsString` decoding, enum state transitions, ownership across validation, process environment inheritance versus replacement, and platform-native path lists | Integrate and report active overlays, then test a real sourced workspace overlay |

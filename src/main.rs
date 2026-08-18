@@ -29,5 +29,25 @@ fn main() -> ExitCode {
     println!("Workspace: {}", context.workspace_root.display());
     println!("Scope: {}", context.scope);
 
+    let ros_environment = match environment::resolve_ros_environment() {
+        Ok(environment) => environment,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let overlays = environment::resolved_overlay_paths(&ros_environment);
+
+    println!("ROS distribution: {}", ros_environment.distro());
+
+    if overlays.is_empty() {
+        println!("Overlays: none")
+    } else {
+        for overlay in overlays {
+            println!("Overlay: {}", overlay.display());
+        }
+    }
+
     ExitCode::SUCCESS
 }

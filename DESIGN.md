@@ -1,6 +1,6 @@
 # Rosmate Product Design and Development Checklist
 
-Status: proposed v0.1 design  
+Status: proposed v0.1 design with planned v0.2 managed-target commands
 Project name: **Rosmate**  
 Executable name: **`rosm`** (provisional)  
 Implementation language: **Rust**
@@ -387,13 +387,70 @@ v0.1 has no `rosmate.yaml`, generated project state, or persistent cache. It inf
 
 A future `rosm new` may wrap `ros2 pkg create`, but that is outside v0.1.
 
-A future command that adds nodes or tests must not rewrite arbitrary user CMake files. A safer opt-in design would be:
+v0.2 adds opt-in commands for registering library and GoogleTest targets. These commands must not rewrite arbitrary user CMake definitions. An opted-in package includes a Rosmate-owned generated file:
 
 ```cmake
 include(cmake/rosmate_generated.cmake)
 ```
 
 Rosmate would then manage only that included file and only targets recorded in a Rosmate-owned manifest. Existing targets remain user-owned.
+
+### 12.1 v0.2 managed-target commands
+
+The initial v0.2 creation commands are:
+
+```text
+rosm add lib <name> --source <path>... [--link <target>]... [--dependency <package>]...
+rosm add test <name> --source <path>... [--link <target>]... [--dependency <package>]...
+```
+
+Examples:
+
+```bash
+rosm add lib transform3 \
+  --source src/transform3.cpp \
+  --link rotation3
+
+rosm add test calculator_test \
+  --source test/calculator_test.cpp \
+  --link calculator_lib \
+  --dependency rclcpp
+```
+
+The terms have distinct meanings:
+
+- `--source` names an existing source file owned by the user.
+- `--link` names another CMake target in the same package and produces a `target_link_libraries` relationship.
+- `--dependency` names an external ROS package and produces the required package discovery, `ament_target_dependencies`, and `package.xml` metadata.
+- A library dependency is recorded as a runtime/build dependency. A dependency used only by tests is recorded as a test dependency.
+
+Rosmate v0.2 registers existing source files. It does not create or rewrite C++ source or header files.
+
+The corresponding management commands are:
+
+```text
+rosm update lib|test <name> [--add-source <path>]... [--remove-source <path>]...
+                            [--add-link <target>]... [--remove-link <target>]...
+                            [--add-dependency <package>]... [--remove-dependency <package>]...
+rosm show lib|test <name>
+rosm remove lib|test <name>
+rosm rename lib|test <old-name> <new-name>
+```
+
+Creation and updates remain deliberately separate:
+
+- `add` fails if the managed target already exists.
+- `update` fails if the managed target does not exist.
+- Adding an existing relationship is an idempotent no-op.
+- Removing an absent relationship produces a clear diagnostic and makes no changes.
+- `show` reports the manifest state from which CMake is generated.
+- `rename` changes target identity explicitly instead of treating a name as an editable field.
+
+Every mutating command must validate the complete proposed state before writing. It must support `--dry-run`, show the files and changes it would make, and commit multi-file changes atomically or leave the original files unchanged. Generated output must be deterministic.
+
+Rosmate owns only manifest entries it created and the generated CMake file. When synchronizing `package.xml`, it may add missing metadata needed by managed targets, but it must not remove a dependency that is still required by another target or one that was present before Rosmate adopted the package. Handwritten CMake targets and unrelated package metadata remain user-owned.
+
+The manifest representation, initial opt-in workflow, generated install/export rules for libraries, and recovery behavior after an interrupted write require a focused design and technical spike before v0.2 implementation.
 
 ## 13. Rust implementation choices
 
@@ -482,7 +539,15 @@ After session 10, stop implementation and evaluate the tool before adding comman
 
 ### Phase 2: v0.2, only after dogfooding
 
-Potential work:
+Planned work:
+
+- Add opt-in managed-target state and deterministic CMake generation.
+- Add `rosm add lib` for registering an existing library source set, local target links, and ROS package dependencies.
+- Add `rosm add test` for registering an existing GoogleTest source set, local target links, and ROS package dependencies.
+- Add `update`, `show`, `remove`, and `rename` operations for managed library and test targets.
+- Preview and validate all mutations, including a non-writing `--dry-run` mode and safe `package.xml` synchronization.
+
+Potential supporting work:
 
 - Harden result-file matching.
 - Add useful test filters if repeated real use demonstrates the need.
@@ -505,7 +570,6 @@ Potential explicit commands:
 - `doctor`
 - `run` or `launch`
 - `new`
-- `add`
 - `watch`
 
 An initial watch mode should rerun all tests for the selected package; dependency-aware filtering should wait for evidence that it is worth the added complexity.
@@ -689,4 +753,3 @@ Estimated v0.1 effort is 8-12 focused sessions, or roughly 30-50 hours for a dev
 - [ROS 2 Jazzy Ubuntu installation](https://docs.ros.org/en/jazzy/Installation/Ubuntu-Install-Debs.html)
 - [`ament_cmake_gtest` documentation](https://docs.ros.org/en/jazzy/p/ament_cmake_gtest/)
 - [Cargo install documentation](https://doc.rust-lang.org/cargo/commands/cargo-install.html)
-
